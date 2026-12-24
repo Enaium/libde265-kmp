@@ -165,15 +165,14 @@ static struct dk_frame *dk_frame_append(dk_decoder *decoder) {
  * kernels), so every row is copied separately. */
 static int dk_copy_plane(struct dk_frame *frame, int channel, const uint8_t *source,
                          int width, int height, int stride) {
-  if (width <= 0 || height <= 0 || !source) {
-    frame->plane[channel] = NULL;
-    frame->plane_width[channel] = 0;
-    frame->plane_height[channel] = 0;
-    frame->stride[channel] = 0;
-    return 0;
+  /* A valid picture always has positive, non-NULL planes. Treat anything
+   * else as a capture failure rather than emitting an empty plane that the
+   * Kotlin frame would report with mismatched dimensions. */
+  if (width <= 0 || height <= 0 || !source || stride <= 0) {
+    return 1;
   }
   uint8_t *copy = (uint8_t *)malloc((size_t)width * (size_t)height);
-  if (!copy) return -1;
+  if (!copy) return 2;
   for (int row = 0; row < height; row++) {
     memcpy(copy + (size_t)row * (size_t)width,
            source + (size_t)row * (size_t)stride, (size_t)width);
@@ -192,17 +191,33 @@ static int dk_capture_image(dk_decoder *decoder, const de265_image *image) {
   frame->width = de265_get_image_width(image, 0);
   frame->height = de265_get_image_height(image, 0);
   frame->chroma = (int)de265_get_chroma_format(image);
-  frame->bit_depth = 8;
   frame->pts = (int64_t)de265_get_image_PTS(image);
+  if (frame->width <= 0 || frame->height <= 0 ||
+      frame->chroma < DK_CHROMA_MONO || frame->chroma > DK_CHROMA_444) {
+    decoder->last_error = DE265_ERROR_INVALID_ARGUMENT;
+    return -1;
+  }
 
   int channels = frame->chroma == DK_CHROMA_MONO ? 1 : 3;
   for (int channel = 0; channel < channels; channel++) {
+    /* The binding's packed output is 8-bit planar; wider samples would be
+     * copied byte-by-byte as if 8-bit and silently corrupt the picture. */
+    if (de265_get_bits_per_pixel(image, channel) != 8) {
+      decoder->last_error = DE265_ERROR_NOT_IMPLEMENTED_YET;
+      return -1;
+    }
     int stride = 0;
     const uint8_t *plane = de265_get_image_plane(image, channel, &stride);
     int width = de265_get_image_width(image, channel);
     int height = de265_get_image_height(image, channel);
-    if (dk_copy_plane(frame, channel, plane, width, height, stride) < 0) return -1;
+    const int copy_result = dk_copy_plane(frame, channel, plane, width, height, stride);
+    if (copy_result != 0) {
+      decoder->last_error =
+          copy_result == 2 ? DE265_ERROR_OUT_OF_MEMORY : DE265_ERROR_INVALID_ARGUMENT;
+      return -1;
+    }
   }
+  frame->bit_depth = 8;
   return 0;
 }
 
@@ -231,7 +246,9 @@ static int dk_drain(dk_decoder *decoder) {
     const de265_image *image = de265_get_next_picture(decoder->ctx);
     if (image) {
       if (dk_capture_image(decoder, image) < 0) {
-        decoder->last_error = DE265_ERROR_OUT_OF_MEMORY;
+        if (decoder->last_error == DE265_OK) {
+          decoder->last_error = DE265_ERROR_OUT_OF_MEMORY;
+        }
         return DK_ERROR;
       }
       /* A picture was produced, so ask for more even when libde265 reported

@@ -65,6 +65,11 @@ class Libde265Test {
     }
 
     @Test
+    fun rejectsNegativeWorkerThreads() {
+        assertFailsWith<IllegalArgumentException> { Libde265Decoder.create(-1) }
+    }
+
+    @Test
     fun rejectsEmptyAccessUnit() {
         Libde265Decoder.create().use { decoder ->
             assertFailsWith<IllegalArgumentException> { decoder.decode(ByteArray(0)) }

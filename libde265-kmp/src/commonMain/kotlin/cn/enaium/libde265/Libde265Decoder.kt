@@ -121,6 +121,7 @@ public class Libde265Decoder private constructor(
     public companion object {
         /** Creates a decoder. [workerThreads] starts libde265's thread pool up front. */
         public fun create(workerThreads: Int = 0): Libde265Decoder {
+            require(workerThreads >= 0) { "workerThreads must not be negative" }
             val handle = De265Native.decoderCreate()
                 ?: throw De265Exception("libde265 failed to allocate a decoder")
             val decoder = Libde265Decoder(handle)
