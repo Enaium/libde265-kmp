@@ -10,7 +10,7 @@ every platform shares the same input validation and packed result format. SIMD
 kernels are disabled: the scalar decoder runs everywhere, which keeps one code
 path across x86, ARM, Android, MinGW and WebAssembly.
 
-Binding version: **1.0.1-fixed.1.1.3** (libde265 **1.1.3**, decoder only).
+Binding version: **1.0.2-fixed.1.1.3** (libde265 **1.1.3**, decoder only).
 
 ## Supported targets
 
@@ -57,7 +57,7 @@ This build is 8-bit only. The decoded frames are planar 8-bit YUV.
 
 ```kotlin
 dependencies {
-    implementation("cn.enaium.libde265:libde265-kmp:1.0.1-fixed.1.1.3")
+    implementation("cn.enaium.libde265:libde265-kmp:1.0.2-fixed.1.1.3")
 }
 ```
 
